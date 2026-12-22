@@ -1,56 +1,54 @@
 (() => {
   'use strict';
-  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-  if ('IntersectionObserver' in window && !reduceMotion.matches) {
-    const appear = new IntersectionObserver(entries => entries.forEach(({target, isIntersecting}) => {
-      if (isIntersecting) { target.classList.add('enter'); appear.unobserve(target); }
-    }), {rootMargin: '0px 0px 25px 0px', threshold: .06});
-    document.querySelectorAll('.reveal').forEach(el => {
-      if (el.getBoundingClientRect().top > innerHeight) { el.classList.add('armed'); appear.observe(el); }
-    });
-    const counterObserver = new IntersectionObserver(entries => entries.forEach(({target, isIntersecting}) => {
-      if (!isIntersecting) return;
-      counterObserver.unobserve(target);
-      const end = Number(target.dataset.count);
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const reveals = Array.from(document.querySelectorAll('.reveal'));
+  const numbers = Array.from(document.querySelectorAll('[data-count]'));
+  const format = value => value.toLocaleString('en-US');
+
+  if (reduce.matches) {
+    numbers.forEach(el => { el.textContent = format(Number(el.dataset.count)); });
+    return;
+  }
+
+  // Hide only when this script is running, so content is never lost to a failed load.
+  document.documentElement.classList.add('anim');
+
+  let queued = false;
+  const inView = el => {
+    const box = el.getBoundingClientRect();
+    return box.top < window.innerHeight * 0.94 && box.bottom > 0;
+  };
+  const show = el => el.classList.add('in');
+  const sweep = () => {
+    queued = false;
+    reveals.forEach(el => { if (!el.classList.contains('in') && inView(el)) show(el); });
+    numbers.forEach(el => {
+      if (el.dataset.done) return;
+      if (!inView(el)) return;
+      el.dataset.done = '1';
+      const end = Number(el.dataset.count);
       const start = performance.now();
-      const update = time => {
-        const ratio = Math.min(1, (time - start)/800);
-        target.textContent = Math.round(end * (1 - (1-ratio)**3)).toLocaleString('en-US');
-        if (ratio < 1 && !reduceMotion.matches) requestAnimationFrame(update);
-        else target.textContent = end.toLocaleString('en-US');
+      const step = now => {
+        const t = Math.min(1, (now - start) / 900);
+        el.textContent = format(Math.round(end * (1 - Math.pow(1 - t, 3))));
+        if (t < 1) requestAnimationFrame(step);
       };
-      requestAnimationFrame(update);
-    }), {threshold: .4});
-    document.querySelectorAll('[data-count]').forEach(node => counterObserver.observe(node));
-  }
-  const search = document.querySelector('[data-search]');
-  if (search) {
-    search.closest('.search-box').hidden = false;
-    const cards = [...document.querySelectorAll('.skill-card')];
-    const filter = () => {
-      const query = search.value.toLowerCase().trim();
-      let visible = 0;
-      cards.forEach(card => {
-        const heading = card.querySelector('h2').textContent.toLowerCase();
-        const all = !query || heading.includes(query);
-        const tags = [...card.querySelectorAll('li')];
-        tags.forEach(tag => { tag.hidden = !all && !tag.textContent.toLowerCase().includes(query); });
-        card.hidden = !tags.some(tag => !tag.hidden);
-        for (const tag of tags) if (!tag.hidden) visible++;
-      });
-      document.querySelector('[data-status]').textContent = query ? `${visible} ${visible === 1 ? 'skill' : 'skills'} found` : 'Showing all skills';
-      document.querySelector('[data-empty]').hidden = visible !== 0;
-    };
-    search.addEventListener('input', filter);
-    filter();
-  }
-  const copy = document.querySelector('[data-copy]');
-  if (copy && navigator.clipboard && window.isSecureContext) {
-    copy.hidden = false;
-    copy.addEventListener('click', async () => {
-      const status = document.querySelector('[data-copy-status]');
-      try { await navigator.clipboard.writeText(copy.dataset.copy); status.textContent = 'Email address copied.'; }
-      catch { status.textContent = 'Could not copy automatically. The email address is shown above.'; }
+      requestAnimationFrame(step);
     });
-  }
+  };
+  const queue = () => { if (!queued) { queued = true; requestAnimationFrame(sweep); } };
+
+  // Stagger siblings that enter together.
+  const seen = new Map();
+  reveals.forEach(el => {
+    const parent = el.parentElement;
+    const index = seen.get(parent) || 0;
+    el.style.setProperty('--d', Math.min(index, 6) * 70 + 'ms');
+    seen.set(parent, index + 1);
+  });
+
+  sweep();
+  window.addEventListener('scroll', queue, {passive: true});
+  window.addEventListener('resize', queue);
+  window.addEventListener('load', queue);
 })();
